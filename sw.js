@@ -1,5 +1,5 @@
 const PREFIX='manhole-national:'+self.registration.scope+':';
-const CACHE=PREFIX+'20261229-1';
+const CACHE=PREFIX+'20261229-2';
 const HOME=new URL('./index.html',self.registration.scope).href;
 const ITEMS=['./index.html','./manifest.webmanifest','./icon.png'].map(p=>new URL(p,self.registration.scope).href);
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ITEMS)).then(()=>self.skipWaiting())));
