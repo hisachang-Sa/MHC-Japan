@@ -78,9 +78,13 @@ function snapshot(){return {version:1,region:'national',exportedAt:new Date().to
 function validateNational(j){if(j?.version!==1||j.region!=='national'||!Array.isArray(j.cards))throw Error('全国版データの形式が異なります')}
 function applyLocal(j){validateNational(j);for(const r of j.cards){const c=byId.get(r.id);if(!c||!officialMatches(r.id,r.officialId)){addOrphan(cleanOrphan(r,'全国版のカードと照合できません','national'));continue}Object.assign(c,cleanEdit(r.edits));c.copies=cleanCop(r.copies)}for(const r of j.orphans||[])addOrphan(cleanOrphan(r));mergeGivers(j.giverNames)}
 try{const j=readStorage(KEY);if(j!==null)applyLocal(j)}catch(e){storageDamaged=true}
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('manhole-techo',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function idbGet(k){const db=await idbOpen();return new Promise((res,rej)=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+async function idbSet(k,v){const db=await idbOpen();return new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}
+async function loadIdb(){try{const saved=await idbGet(KEY);if(saved){for(const c of data){Object.assign(c,baseline.get(c.id));c.copies=[]}orphans=[];giverNames=[];applyLocal(saved);storageDamaged=false;for(const c of data)c._q=searchText(c);render();showNotice()}else if(!storageDamaged){await idbSet(KEY,snapshot());try{localStorage.removeItem(KEY)}catch{}}}catch{}}
 for(const c of data)c._q=searchText(c);
 function showNotice(message=''){const notes=[message];if(storageDamaged)notes.push('全国版の保存データを読み込めません。正常な全国版バックアップを取り込むまでは、元データを上書きしません。');if(saveFailed)notes.push('端末への保存に失敗しました。画面を閉じる前にバックアップしてください。');if(orphans.length)notes.push('照合できない記録・編集内容 '+orphans.length+' 件は「データ管理」に保存しています。');$('notice').textContent=notes.filter(Boolean).join('\n');$('notice').hidden=!notes.some(Boolean);$('legacyRecords').hidden=!orphans.length;$('legacyList').textContent=orphans.map(o=>[o.reason,o.source+' '+o.city+' '+o.id,o.officialId, ...Object.entries(o.edits).map(([k,v])=>k+': '+v),...o.copies.map(c=>[c.date,c.method,c.giver,c.memo].filter(Boolean).join('／'))].filter(Boolean).join('\n')).join('\n\n')}
-function persist(message=''){if(!storageDamaged){try{localStorage.setItem(KEY,JSON.stringify(snapshot()));saveFailed=false}catch(e){saveFailed=true}}showNotice(message);render()}
+function persist(message=''){if(!storageDamaged){const snap=snapshot();idbSet(KEY,snap).then(()=>{saveFailed=false;try{localStorage.removeItem(KEY)}catch{}}).catch(()=>{try{localStorage.setItem(KEY,JSON.stringify(snap));saveFailed=false}catch(e){saveFailed=true;showNotice()}})}showNotice(message);render()}
 const dtf=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'});let cachedDay='',cachedAt=0;
 const dateLocal=()=>{const t=Date.now();if(cachedDay&&t-cachedAt<60000)return cachedDay;const p=Object.fromEntries(dtf.formatToParts(new Date(t)).map(x=>[x.type,x.value]));cachedDay=p.year+'-'+p.month+'-'+p.day;cachedAt=t;return cachedDay};
 function cardStatus(c){let now=dateLocal();if(c.distributionStart&&now<c.distributionStart)return c.distributionStart.replaceAll('-','/')+' 開始予定';if(c.reviewAfter&&now>=c.reviewAfter)return '配布状況を要確認';return c.officialStatus||'公式確認'}
@@ -177,7 +181,7 @@ function importPlans(plans,errors=[]){
 $('restore').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const plans=[],errors=[];for(const f of e.target.files){try{if(f.size>25*1024*1024)throw Error('ファイルが大きすぎます');const j=JSON.parse(await f.text());plans.push(makePlan(j,f.name))}catch(err){errors.push(f.name+'：'+(err.message||'読み込み失敗'))}}e.target.value='';importPlans(plans,errors)};
 $('localImport').onclick=()=>{const plans=[],errors=[];for(const key of [...regions.map(r=>r.key),'manholeTechoV2']){try{const j=readStorage(key);if(j===null)continue;const p=makePlan(j,key);const names=readStorage(key+'_givers');p.names=[...(Array.isArray(p.names)?p.names:[]),...(Array.isArray(names)?names:[])];plans.push(p)}catch(err){errors.push(key+'：旧版データを読み込めません')}}importPlans(plans,errors)};
-regionOptions();prefOptions();cityOptions();render();showNotice();if(!storageDamaged){try{localStorage.setItem(KEY,JSON.stringify(snapshot()))}catch{saveFailed=true;showNotice()}}
+regionOptions();prefOptions();cityOptions();render();showNotice();loadIdb();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
 </script></body></html>
